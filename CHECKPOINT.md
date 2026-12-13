@@ -82,9 +82,9 @@ root-caused (documented, fix pending).**
 
 ### Docs / artifacts
 - Full context: [`LEDGER.md`](LEDGER.md) (§4 network journey, §6 power, §7 turns)
-- Sketches: `rc_motor_fwd_rev_wifi/` (vivo — unusable, 5 GHz),
+- Sketches: `rc_motor_fwd_rev_wifi/` (vivo at 5 GHz — unusable; 2.4 GHz works, see CP-04),
   `rc_motor_fwd_rev_gpmain/` (college — verified HTTP 200 cross-VLAN),
-  `rc_motor_fwd_rev_patels/` (**current on board**)
+  `rc_motor_fwd_rev_patels/` (then current on board)
 - Network rules derived: ESP8266 = 2.4 GHz only, WPA2-PSK only;
   portals don't block LAN HTTP; use raw IP outside home LAN.
 
@@ -106,19 +106,55 @@ root-caused (documented, fix pending).**
 
 ---
 
+## CP-04 — Low-lag WebSocket link + PWM speed (2026-12-13) ✅
+
+**Milestone: 4-way tank control with variable speed, and a link that feels
+instant from the phone (user-confirmed on hardware).**
+
+### Docs / artifacts
+- Sketch: [`rc_car_wifi_ws/rc_car_wifi_ws.ino`](rc_car_wifi_ws/rc_car_wifi_ws.ino)
+  (repo copy sanitized — real hotspot credentials stay in the local build
+  only, per LEDGER §9)
+- Depends on CP-01/CP-02 lessons; LEDGER §2/§3/§4/§7/§10 updated
+
+### What changed vs `rc_car_wifi`
+- **Persistent WebSocket (:81)** replaces per-command HTTP: press/release =
+  one tiny frame, no TCP/HTTP handshake; heartbeat 100 ms while held;
+  WS disconnect = immediate STOP. HTTP `/drive` kept as fallback + beacon.
+- **`WiFi.setSleep(false)`** — modem-sleep wake-up delays (baseline ping:
+  53% loss, avg 714 ms, max 1655 ms) eliminated; 0% loss after.
+- Bugfixes carried over: `handleDrive` now actually applies the command
+  (original never called `applyCmd`); failsafe 500 ms (not the old 200 ms).
+- **PWM speed:** ENA/ENB shunts OFF, ENA→D1, ENB→D2 `analogWrite` from the
+  page SPEED slider (25–100%, default 80%). HC-SR04 disconnected from
+  D1/D2 (remap in phase 3). D0 can't PWM; D3/D4 are boot-strap pins.
+- Page shows live link state + measured ping latency (PING/PONG).
+
+### Verified working
+- Flashed on NodeMCU V3 (hash-verified), joins vivo hotspot at 2.4 GHz,
+  page served at the DHCP IP; FWD/REV/LEFT/RIGHT + speed confirmed working
+  from the phone ("instant" feel vs the HTTP build's lag).
+- Note: laptop-side ping/HTTP timings to the board (~500 ms uniform) were
+  traced to the *laptop's* Wi-Fi power-save buffering via the phone AP
+  (gateway ping showed the same jitter) — not the ESP link. The phone
+  (AP-resident) control path is the fast one; trust the on-page ms readout.
+
+---
+
 ## Current state & Next
 
-- **On board now:** `rc_motor_fwd_rev_patels` (CP-02 control + CP-03 network).
-- **Authoritative open-items list:** [`LEDGER.md`](LEDGER.md) §10 — phone reach
-  test on current hotspot, floor-stall fixes (buck/TB6612), reflash
-  `rc_car_wifi` for 4-way tank control, then HC-SR04 phase 3.
+- **On board now:** `rc_car_wifi_ws` local vivo build (CP-04: 4-way + PWM speed + WS link).
+- **Authoritative open-items list:** [`LEDGER.md`](LEDGER.md) §10 — floor-stall
+  fixes (buck/TB6612), PWM arc turns (independent L/R duty), then HC-SR04
+  phase 3 (sensor needs pin remap — D1/D2 now drive ENA/ENB).
 
 ## Full sketch inventory
 | Sketch | Status |
 |---|---|
-| `rc_motor_fwd_rev` | **current on board** — FWD/REV hold buttons (CP-02) |
+| `rc_motor_fwd_rev` | FWD/REV hold buttons (CP-02, superseded by CP-04) |
 | `rc_motor_test` | forward-only hold test (CP-01) |
-| `rc_car_wifi` | full tank control — next to re-flash |
+| `rc_car_wifi_ws` | **current on board** — 4-way + PWM speed, WebSocket link (CP-04) |
+| `rc_car_wifi` | full tank control (superseded by `rc_car_wifi_ws`; had unapplied-command bug) |
 | `hcsr04_v3` | ultrasonic autonomy (validated earlier) |
 | `hw_diag_test` | 8-phase hardware diag (validated earlier) |
 | `hcsr04_l298n_test`, `hcsr04_l298n_v2`, `hcsr04_test` | earlier stages |

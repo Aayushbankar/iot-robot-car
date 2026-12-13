@@ -19,15 +19,22 @@ Current blocker: **robot stalls on the floor under load** (works in the air)
 
 ## 2. Firmware currently on the board
 
-`rc_motor_fwd_rev_patels/` — FWD/REV hold-button control, joins **Patel's F15**
-hotspot (2.4 GHz, WPA2). Last known IP: **10.197.7.58** (DHCP — changes on
-rejoin; Wi-Fi passwords live only in each sketch header, never in these docs).
-Fallback recovery: reflash any variant + read IP from serial (§8).
+`rc_car_wifi_ws` (CP-04; local build `rc_car_wifi_vivo_ws`, credentials stay
+local per §9) — 4-way tank control (FWD/REV/LEFT/RIGHT pivots), PWM speed on
+ENA/ENB, persistent WebSocket link (port 81). Joins the phone hotspot
+(2.4 GHz, WPA2). Last known IP: **10.177.47.58** (DHCP — changes on rejoin;
+Wi-Fi passwords live only in local sketch headers, never in these docs or
+the public repo). Fallback recovery: reflash any variant + read IP from
+serial (§8).
 
-Control contract (all variants share it):
-- `GET /drive?c=FWD|REV|STOP`; page re-sends every **60 ms** while held;
-  firmware failsafe stops after **500 ms** without a command;
-  STOP also on release / tab-hide / pagehide.
+Control contract (current variant):
+- Primary: persistent WebSocket `:81`, frames `FWD:80` / `REV:80` /
+  `LEFT:80` / `RIGHT:80` / `STOP:0` sent on press/release (no per-command
+  HTTP handshake); heartbeat re-send every **100 ms** while held.
+- Fallback: `GET /drive?c=FWD|REV|LEFT|RIGHT|STOP&s=<0-100>`
+  (also used by the pagehide beacon).
+- Firmware failsafe stops after **500 ms** without a command; WS disconnect
+  stops immediately. STOP also on release / tab-hide / pagehide.
 - LED_BUILTIN (active LOW): blinks = joining Wi-Fi, fast-blinks = driving, off = idle.
 - No `delay()` in loop; `delayMicroseconds(10)` only for ultrasonic trigger.
 
@@ -35,15 +42,18 @@ Control contract (all variants share it):
 
 | NodeMCU | GPIO | Function |
 |---|---|---|
-| D1 | 5 | HC-SR04 TRIG |
-| D2 | 4 | HC-SR04 ECHO |
+| D1 | 5 | L298N ENA (left PWM) — was HC-SR04 TRIG |
+| D2 | 4 | L298N ENB (right PWM) — was HC-SR04 ECHO |
 | D5 | 14 | L298N IN1 (left) |
 | D6 | 12 | L298N IN2 (left) |
 | D7 | 13 | L298N IN3 (right) |
 | D8 | 15 | L298N IN4 (right) |
 
 L298N H-bridge truth table: `H/L` = fwd, `L/H` = rev, `H/H` = brake, `L/L` = coast.
-ENA/ENB shunts currently **ON** (full speed; PWM turns later need them OFF + EN wired to GPIO).
+ENA/ENB shunts now **OFF** — ENA→D1 (GPIO5), ENB→D2 (GPIO4) carry PWM speed
+(`analogWrite`, web slider 25–100%). HC-SR04 is disconnected from D1/D2;
+ultrasonic returns in phase 3 on remapped pins. Common GND between NodeMCU
+and L298N is required for the PWM signals.
 
 ### Power rules (non-negotiable)
 1. **Battery OFF + USB IN** → flash / serial.
@@ -61,8 +71,9 @@ ENA/ENB shunts currently **ON** (full speed; PWM turns later need them OFF + EN 
 |---|---|---|---|
 | Home `Airtel_akas_0733` | 2.4 WPA2 | ✅ CP-01/02 proven here (IP 192.168.1.12, mDNS worked) | `rc_motor_test`, `rc_motor_fwd_rev` |
 | `vivo Y28 5G` hotspot | **5 GHz only** | ❌ ESP can't see 5 GHz — band change never took; two rescans confirmed 5180 MHz only | `rc_motor_fwd_rev_wifi` |
+| `vivo Y28 5G` hotspot | 2.4 GHz WPA2 | ✅ CP-04 joined + WS control verified from phone (IP 10.177.47.58, DHCP) | `rc_car_wifi_ws` (local vivo build; creds local only) |
 | College `GP-MAIN` | 2.4+5 WPA2-PSK | ✅ joined (IP **192.168.18.224**), **laptop↔ESP HTTP 200** across VLANs (laptop 172.16.201.x) — portal only gates internet, LAN link fine | `rc_motor_fwd_rev_gpmain` |
-| `Patel's F15` hotspot | 2.4 GHz ch6, WPA2 | ✅ joined (IP **10.197.7.58**) — **current** | `rc_motor_fwd_rev_patels` |
+| `Patel's F15` hotspot | 2.4 GHz ch6, WPA2 | ✅ joined (IP **10.197.7.58**) — superseded by CP-04 | `rc_motor_fwd_rev_patels` |
 
 Lessons: ESP8266 = **2.4 GHz only, WPA2-PSK only** (no WPA3, no 802.1x).
 Captive portals don't block device↔device LAN HTTP; AP isolation is the real
@@ -103,9 +114,11 @@ mount battery/breadboard rigidly → buck for ESP (B) → plan TB6612 (C).
 | LEFT pivot | rev | fwd | L H H L |
 | RIGHT pivot | fwd | rev | H L L H |
 
-`rc_car_wifi` already has all 4 + STOP (unreflashed since motor-test phase).
-Arc turns need PWM: remove ENA/ENB shunts, wire ENA/ENB to free GPIOs
-(D0/D3/D4 free — avoid D4 if boot issues), `analogWrite`. Plan: pivots first.
+`rc_car_wifi_ws` (CP-04) ships all 4 + STOP as pivot turns, plus global PWM
+speed: ENA/ENB shunts OFF, EN→D1/D2 `analogWrite` (D0/GPIO16 can't PWM;
+D3/GPIO0 and D4/GPIO2 are boot-strap pins, unsafe for EN wiring — so D1/D2
+were repurposed from HC-SR04, sensor disconnected). Arc turns still TODO:
+independent left/right duty in `applyCmd`.
 
 ## 8. Tooling recipes (verified this session)
 
@@ -151,9 +164,9 @@ Port `Write timeout` on upload → just retry once. Wi-Fi changed → make a new
 
 ## 10. Open items (priority order)
 
-1. Phone-browser test of `http://10.197.7.58` on Patel's F15 (IP reachable from laptop?).
+1. ~~Phone-browser test on Patel's F15~~ ✅ superseded — CP-04 verified from phone on vivo hotspot (2.4 GHz).
 2. Floor-stall fix: confirm thermal → rigid mounting → buck (§6B) → TB6612 (§6C).
-3. Reflash `rc_car_wifi` for 4-direction tank control (§7 pins ready).
-4. Phase 3: HC-SR04 hard-STOP override + distance telemetry in HTTP reply.
-5. PWM arc turns (shunt removal) — after driver upgrade.
+3. ~~Reflash `rc_car_wifi` for 4-direction tank control~~ ✅ CP-04 (`rc_car_wifi_ws`, pivots + PWM speed + WS link).
+4. Phase 3: HC-SR04 hard-STOP override + distance telemetry (sensor pins D1/D2 now used by ENA/ENB — remap required).
+5. PWM arc turns — shunts already OFF and speed PWM done (CP-04); independent L/R duty remaining.
 6. Optional: D7 10 kΩ pull-down (boot twitch); push pending sem_5 commit.
