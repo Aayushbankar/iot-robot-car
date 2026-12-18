@@ -170,3 +170,24 @@ Port `Write timeout` on upload → just retry once. Wi-Fi changed → make a new
 4. Phase 3: HC-SR04 hard-STOP override + distance telemetry (sensor pins D1/D2 now used by ENA/ENB — remap required).
 5. PWM arc turns — shunts already OFF and speed PWM done (CP-04); independent L/R duty remaining.
 6. Optional: D7 10 kΩ pull-down (boot twitch); push pending sem_5 commit.
+
+---
+
+## 11. Worklog
+
+### 2026-12-18 — NodeMCU burned out; migration to ESP32-CAM + Arduino Uno started
+**Event:** NodeMCU V3 (ESP8266) failed (likely L298N back-feed or thermal).  
+**Decision:** Replace with **ESP32-CAM (brain: WiFi, web UI, camera, WebSocket)** + **Arduino Uno (muscle: L298N driver)**.  
+**Why:** ESP32-CAM has camera + WiFi + more GPIOs; Uno has 5V logic matching L298N directly, no level shifters needed for motor side.
+
+**Done:**
+- Created `uno_motor_driver/uno_motor_driver.ino` — serial protocol `FWD:80\n`, `REV:60\n`, `LEFT:70\n`, `RIGHT:70\n`, `STOP:0\n` with 500ms failsafe.
+- Flashed Uno, verified via serial: all commands return `OK`, motors respond.
+- Created CLI tool `drive.py` and TUI `drive_tui.py` (WASD control).
+- Documented wiring in `MIGRATION.md`: Uno D5-D10 → L298N IN1-4, ENA, ENB; ESP32-CAM Serial2 (GPIO 17/16) → Uno pins 0/1 with 1k/2k voltage dividers.
+
+**Next:**
+- Wire ESP32-CAM to Uno (Serial2 + dividers).
+- Flash `esp32cam_car.ino` (camera stream + web UI + WebSocket → serial bridge).
+- Test full loop: phone browser → ESP32-CAM page → camera stream visible → WASD drives motors.
+- Phase 3: HC-SR04 on Uno (remapped pins) for obstacle stop + distance telemetry.
